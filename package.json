@@ -34,6 +34,9 @@
       "target": [
         "portable"
       ]
+    },
+    "portable": {
+      "unpackDirName": "ios-desktop-organizer"
     }
   },
   "devDependencies": {

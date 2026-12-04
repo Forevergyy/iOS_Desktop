@@ -48,22 +48,51 @@ body.has-wall { background: #05060d; }
 }
 
 header {
+  position: relative;
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  opacity: 0.92;
+  justify-content: center;
+  align-items: flex-start;
+  opacity: 0.95;
+  padding-top: 4px;
 }
 
+.clock-wrap { text-align: center; }
+
 #clock {
-  font-size: 44px;
+  font-size: 84px;
   font-weight: 200;
-  letter-spacing: 0.05em;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
 #date {
+  margin-top: 8px;
   font-size: 15px;
-  opacity: 0.68;
-  letter-spacing: 0.04em;
+  opacity: 0.7;
+  letter-spacing: 0.06em;
+}
+
+.mascot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.mascot svg {
+  width: 76px;
+  height: 76px;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+}
+
+.mascot-name {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  opacity: 0.65;
 }
 
 #grid {
@@ -165,10 +194,10 @@ header {
 }
 
 .mini-name {
-  max-width: 54px;
-  font-size: 9.5px;
-  line-height: 1.15;
-  opacity: 0.85;
+  max-width: 58px;
+  font-size: 11px;
+  line-height: 1.2;
+  opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -294,6 +323,13 @@ body.animating #overlay-panel { background: rgba(26, 32, 56, 0.92); }
   opacity: 0.92;
 }
 
+.app.dragging { opacity: 0.35; }
+
+.app.drop-target {
+  background: rgba(120, 160, 255, 0.18);
+  outline: 1px solid rgba(140, 175, 255, 0.5);
+}
+
 .ctx {
   position: fixed;
   z-index: 50;
@@ -391,6 +427,30 @@ body.animating #overlay-panel { background: rgba(26, 32, 56, 0.92); }
   font-size: 13px;
   opacity: 0.55;
 }
+
+.picker-box { width: min(460px, 88vw); }
+
+.picker-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.picker-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-item:hover { background: rgba(255, 255, 255, 0.14); }
 
 @media (prefers-reduced-motion: reduce) {
   .tile { transition: none; }

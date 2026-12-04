@@ -109,6 +109,20 @@ test('watcher 报错后自动重建', async (t) => {
   store.dispose();
 });
 
+test('refresh 把 orders 传给分类函数', async () => {
+  let received;
+  const { store } = makeStore({
+    config: { orders: { 工具: ['a.lnk'] } },
+    categorizeAll: (items, overrides, customGroups, orders) => {
+      received = orders;
+      return [];
+    },
+  });
+  await store.start();
+  assert.deepEqual(received, { 工具: ['a.lnk'] });
+  store.dispose();
+});
+
 test('单个图标失败不阻塞快照', async () => {
   const { store } = makeStore({
     scan: async () => [{

@@ -5,6 +5,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const {
   defaultConfig, loadOrCreateConfig, sanitizeCustomGroups, sanitizeOverrides,
+  sanitizeOrders,
 } = require('../lib/config.js');
 
 test('配置文件缺失时创建默认配置', () => {
@@ -38,6 +39,13 @@ test('overrides 清洗只保留内置分类值', () => {
   assert.deepEqual(
     sanitizeOverrides({ 'a.lnk': '数学', 'b.lnk': '不存在', c: 1 }),
     { 'a.lnk': '数学' },
+  );
+});
+
+test('orders 清洗只保留字符串数组', () => {
+  assert.deepEqual(
+    sanitizeOrders({ 工具: ['a', 'a', 1], 数学: 'bad', '': ['x'] }),
+    { 工具: ['a'] },
   );
 });
 

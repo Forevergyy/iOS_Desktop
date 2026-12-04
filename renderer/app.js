@@ -16,6 +16,13 @@
   const modalInput = document.getElementById('modal-input');
   const modalOk = document.getElementById('modal-ok');
   const modalCancel = document.getElementById('modal-cancel');
+  const picker = document.getElementById('picker');
+  const pickerTitle = document.getElementById('picker-title');
+  const pickerList = document.getElementById('picker-list');
+  const pickerCancel = document.getElementById('picker-cancel');
+
+  let dragState = null;
+  let suppressClickUntil = 0;
 
   const BUILTIN = ['网盘', '游戏', '数学', '学业', '项目', '工具', '文档', '杂物'];
   const COL_WIDTH = 128;
@@ -83,6 +90,9 @@
         items: [...group.items],
       })),
       overrides: { ...(state.config.overrides || {}) },
+      orders: Object.fromEntries(
+        Object.entries(state.config.orders || {}).map(([name, files]) => [name, [...files]]),
+      ),
     };
   }
 
@@ -91,6 +101,7 @@
       const result = await window.organizer.updateConfig({
         customGroups: next.customGroups,
         overrides: next.overrides,
+        orders: next.orders || {},
       });
       if (result && result.ok) state.config = result.config;
     } catch (error) {
@@ -157,18 +168,41 @@
   }
 
   function showItemMenu(item, groupName, x, y) {
-    const entries = [
+    openContextMenu(x, y, [
       { label: '打开', action: () => window.organizer.openItem(item.path) },
       { label: '打开所在位置', action: () => window.organizer.showInFolder(item.path) },
       '-',
-    ];
-    for (const target of allGroupNames()) {
-      if (target === groupName) continue;
-      entries.push({ label: `移到「${target}」`, action: () => moveItemTo(item, target) });
+      { label: '移动到…', action: () => openMovePicker(item, groupName) },
+      { label: '新建分组并移入…', action: () => createGroup(item) },
+    ]);
+  }
+
+  function closePicker() {
+    picker.hidden = true;
+  }
+
+  function openMovePicker(item, currentGroup) {
+    pickerTitle.textContent = `移动「${item.name}」到`;
+    pickerList.replaceChildren();
+    const targets = allGroupNames().filter(name => name !== currentGroup);
+    if (targets.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'empty-hint';
+      hint.textContent = '还没有其他分组，可先新建一个。';
+      pickerList.appendChild(hint);
     }
-    entries.push('-');
-    entries.push({ label: '新建分组并移入…', action: () => createGroup(item) });
-    openContextMenu(x, y, entries);
+    for (const name of targets) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'picker-item';
+      button.textContent = name;
+      button.addEventListener('click', () => {
+        closePicker();
+        moveItemTo(item, name);
+      });
+      pickerList.appendChild(button);
+    }
+    picker.hidden = false;
   }
 
   // ---------- 分组操作 ----------
@@ -343,17 +377,53 @@
       app.type = 'button';
       app.className = 'app';
       app.title = item.fileName;
+      app.draggable = true;
       const name = document.createElement('span');
       name.className = 'app-name';
       name.textContent = item.name;
       app.append(makeIcon(item, 'app-icon'), name);
       app.addEventListener('click', () => {
+        if (Date.now() < suppressClickUntil) return;
         Promise.resolve(window.organizer.openItem(item.path)).catch(() => {});
       });
       app.addEventListener('contextmenu', event => {
         event.preventDefault();
         event.stopPropagation();
         showItemMenu(item, group.name, event.clientX, event.clientY);
+      });
+      app.addEventListener('dragstart', event => {
+        dragState = { fileName: item.fileName, groupName: group.name };
+        suppressClickUntil = Date.now() + 500;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', item.fileName);
+        app.classList.add('dragging');
+      });
+      app.addEventListener('dragend', () => {
+        app.classList.remove('dragging');
+        for (const node of overlayGrid.querySelectorAll('.drop-target')) {
+          node.classList.remove('drop-target');
+        }
+        dragState = null;
+      });
+      app.addEventListener('dragover', event => {
+        if (!dragState || dragState.groupName !== group.name) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        app.classList.add('drop-target');
+      });
+      app.addEventListener('dragleave', () => app.classList.remove('drop-target'));
+      app.addEventListener('drop', event => {
+        event.preventDefault();
+        app.classList.remove('drop-target');
+        if (!dragState || dragState.groupName !== group.name || dragState.fileName === item.fileName) return;
+        const names = group.items
+          .map(entry => entry.fileName)
+          .filter(fileName => fileName !== dragState.fileName);
+        const index = names.indexOf(item.fileName);
+        names.splice(index < 0 ? names.length : index, 0, dragState.fileName);
+        const next = customizeBase();
+        next.orders[group.name] = names;
+        commitConfig(next);
       });
       frag.appendChild(app);
     }
@@ -468,6 +538,11 @@
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     if (!modal.hidden) return;
+    if (!picker.hidden) {
+      event.preventDefault();
+      closePicker();
+      return;
+    }
     if (!ctxEl.hidden) {
       event.preventDefault();
       closeContextMenu();
@@ -497,6 +572,10 @@
   modal.addEventListener('click', event => {
     if (event.target === modal) closeModal(null);
   });
+  pickerCancel.addEventListener('click', closePicker);
+  picker.addEventListener('click', event => {
+    if (event.target === picker) closePicker();
+  });
 
   document.addEventListener('click', event => {
     if (!ctxEl.hidden && !within(event.target, '#ctx')) closeContextMenu();
@@ -519,6 +598,7 @@
     if (document.hidden) {
       resetToHome();
       closeContextMenu();
+      closePicker();
       if (!modal.hidden) closeModal(null);
     } else {
       tick();

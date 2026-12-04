@@ -1,3 +1,4 @@
+const BOOT_AT = Date.now();
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, screen, nativeImage,
 } = require('electron');
@@ -11,7 +12,7 @@ const { ShellIconExtractor } = require('./lib/shell-icons');
 const { DesktopStore } = require('./lib/store');
 const {
   defaultConfig, loadOrCreateConfig, writeConfig, sanitizeCustomGroups,
-  sanitizeOverrides, DEFAULT_HOTKEY,
+  sanitizeOverrides, sanitizeOrders, DEFAULT_HOTKEY,
 } = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
 const { parseWallpaperRegOutput, readWallpaperPath, wallpaperDataUrl } = require('./lib/wallpaper');
@@ -273,7 +274,7 @@ async function bootstrap() {
       console.warn(`[hotkey] ${config.hotkey} 不可用，已改用 ${usedHotkey}`);
     }
     await createTray();
-    console.log('[app] ready');
+    console.log(`[app] ready (+${Date.now() - BOOT_AT}ms)`);
 
     // 先出界面与热键，扫描/图标在后台补齐，避免启动被扫描拖慢
     store.start().catch(error => console.error('[start]', error));
@@ -369,7 +370,12 @@ async function bootstrap() {
     for (const [fileName, category] of Object.entries(sanitizeOverrides(patch && patch.overrides))) {
       if (knownFiles.has(fileName)) overrides[fileName] = category;
     }
-    config = { ...config, customGroups, overrides };
+    const orders = {};
+    for (const [name, files] of Object.entries(sanitizeOrders(patch && patch.orders))) {
+      const kept = files.filter(fileName => knownFiles.has(fileName));
+      if (kept.length > 0) orders[name] = kept;
+    }
+    config = { ...config, customGroups, overrides, orders };
     writeConfig(configPath(), config);
     if (store) {
       store.config = config;

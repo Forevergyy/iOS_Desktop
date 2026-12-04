@@ -62,3 +62,13 @@ test('空的自定义分组保留并排在自动分类之后', () => {
   assert.deepEqual(groups.map(g => g.name), ['数学', '空组']);
   assert.equal(groups[1].items.length, 0);
 });
+
+test('按 orders 自定义排序，未列入的按名称排在后面', () => {
+  const items = [
+    mk('A.lnk', { kind: 'shortcut' }),
+    mk('B.lnk', { kind: 'shortcut' }),
+    mk('C.lnk', { kind: 'shortcut' }),
+  ];
+  const groups = categorizeAll(items, {}, [], { 工具: ['C.lnk', 'A.lnk'] });
+  assert.deepEqual(groups[0].items.map(item => item.fileName), ['C.lnk', 'A.lnk', 'B.lnk']);
+});

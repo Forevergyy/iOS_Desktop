@@ -9,8 +9,33 @@
   <div id="wall-layer" aria-hidden="true"><img id="wall-bg" alt=""></div>
   <div id="app">
     <header>
-      <div id="clock">--:--</div>
-      <div id="date"></div>
+      <div class="mascot" aria-hidden="true">
+        <svg viewBox="0 0 100 100" role="img" aria-label="Claude">
+          <defs>
+            <linearGradient id="mascotHair" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffd2a6"/>
+              <stop offset="1" stop-color="#ef8a4c"/>
+            </linearGradient>
+          </defs>
+          <path d="M18 48c0-21 14-34 32-34s32 13 32 34v16H18z" fill="url(#mascotHair)"/>
+          <circle cx="50" cy="54" r="24" fill="#ffe4c9"/>
+          <path d="M24 46c4-15 14-22 26-22s22 7 26 22c-8-7-17-10-26-10s-18 3-26 10z" fill="url(#mascotHair)"/>
+          <path d="M39 22l3 8 8-10 8 10 3-8 3 15H36z" fill="#ffd36b" stroke="#e3ad42" stroke-width="1.2" stroke-linejoin="round"/>
+          <ellipse cx="41" cy="56" rx="3" ry="4.2" fill="#5c3a2b"/>
+          <ellipse cx="59" cy="56" rx="3" ry="4.2" fill="#5c3a2b"/>
+          <circle cx="42" cy="54.5" r="1.1" fill="#fff"/>
+          <circle cx="60" cy="54.5" r="1.1" fill="#fff"/>
+          <ellipse cx="33" cy="63" rx="4" ry="2.2" fill="#ffb3a0" opacity=".7"/>
+          <ellipse cx="67" cy="63" rx="4" ry="2.2" fill="#ffb3a0" opacity=".7"/>
+          <path d="M46 65c1.5 2.2 6.5 2.2 8 0" stroke="#b2583f" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+          <path d="M80 26l1.5 4.2L86 32l-4.5 1.8L80 38l-1.5-4.2L74 32l4.5-1.8z" fill="#ffd36b"/>
+        </svg>
+        <span class="mascot-name">Claude</span>
+      </div>
+      <div class="clock-wrap">
+        <div id="clock">--:--</div>
+        <div id="date"></div>
+      </div>
     </header>
     <main id="grid" aria-label="桌面分类"></main>
     <footer id="hint">点击文件夹展开 · Esc 收起</footer>
@@ -29,6 +54,15 @@
       <div class="modal-actions">
         <button type="button" id="modal-cancel" class="btn">取消</button>
         <button type="button" id="modal-ok" class="btn primary">确定</button>
+      </div>
+    </div>
+  </div>
+  <div id="picker" class="modal" hidden>
+    <div class="modal-box picker-box">
+      <div id="picker-title" class="modal-title"></div>
+      <div id="picker-list" class="picker-list"></div>
+      <div class="modal-actions">
+        <button type="button" id="picker-cancel" class="btn">取消</button>
       </div>
     </div>
   </div>
