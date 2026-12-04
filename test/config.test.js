@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, readFileSync, writeFileSync, existsSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { defaultConfig, loadOrCreateConfig } = require('../lib/config.js');
+const {
+  defaultConfig, loadOrCreateConfig, sanitizeCustomGroups, sanitizeOverrides,
+} = require('../lib/config.js');
 
 test('配置文件缺失时创建默认配置', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
@@ -20,6 +22,23 @@ test('配置文件损坏时重写默认值', () => {
   writeFileSync(file, '{bad json');
   assert.deepEqual(loadOrCreateConfig(file), defaultConfig());
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), defaultConfig());
+});
+
+test('自定义分组清洗：去空白、去重、拒绝与内置分类同名', () => {
+  const groups = sanitizeCustomGroups([
+    { name: '  常用  ', items: ['a.lnk', 'a.lnk', 3, ''] },
+    { name: '数学', items: ['b'] },
+    { name: '常用', items: ['c'] },
+    { name: 42, items: [] },
+  ]);
+  assert.deepEqual(groups, [{ name: '常用', items: ['a.lnk'] }]);
+});
+
+test('overrides 清洗只保留内置分类值', () => {
+  assert.deepEqual(
+    sanitizeOverrides({ 'a.lnk': '数学', 'b.lnk': '不存在', c: 1 }),
+    { 'a.lnk': '数学' },
+  );
 });
 
 test('有效配置被保留', () => {

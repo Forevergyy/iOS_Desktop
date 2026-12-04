@@ -19,6 +19,15 @@ function makeStore(overrides = {}) {
   return { store, watchers };
 }
 
+test('构造时传入初始快照，start 前即可读取', async () => {
+  const initialSnapshot = { version: 7, items: [], categories: [{ name: '数学', items: [] }] };
+  const { store } = makeStore({ initialSnapshot });
+  assert.equal(store.getSnapshot(), initialSnapshot);
+  await store.start();
+  assert.equal(store.getSnapshot().version, 8);
+  store.dispose();
+});
+
 test('start 后快照可用且监听两个桌面根', async () => {
   const { store, watchers } = makeStore();
   await store.start();

@@ -10,4 +10,8 @@ contextBridge.exposeInMainWorld('organizer', {
   onShow: callback => {
     ipcRenderer.on('organizer:show', () => callback());
   },
+  updateConfig: patch => ipcRenderer.invoke('organizer:update-config', patch),
+  showInFolder: itemPath => ipcRenderer.invoke('organizer:show-in-folder', itemPath),
+  refresh: () => ipcRenderer.invoke('organizer:refresh'),
+  quit: () => ipcRenderer.invoke('organizer:quit'),
 });

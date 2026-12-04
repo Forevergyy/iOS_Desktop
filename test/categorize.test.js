@@ -48,3 +48,17 @@ test('categorizeAll 固定顺序、空分类省略、组内排序、无重复', 
 test('CATEGORIES 顺序固定', () => {
   assert.deepEqual(CATEGORIES, ['网盘', '游戏', '数学', '学业', '项目', '工具', '文档', '杂物']);
 });
+
+test('自定义分组优先于规则，成员从自动分类中移除', () => {
+  const items = [mk('微积分作业'), mk('WeChat.lnk', { kind: 'shortcut' })];
+  const groups = categorizeAll(items, {}, [{ name: '我的常用', items: ['WeChat.lnk'] }]);
+  assert.deepEqual(groups.map(g => g.name), ['数学', '我的常用']);
+  assert.deepEqual(groups[0].items.map(i => i.fileName), ['微积分作业']);
+  assert.deepEqual(groups[1].items.map(i => i.fileName), ['WeChat.lnk']);
+});
+
+test('空的自定义分组保留并排在自动分类之后', () => {
+  const groups = categorizeAll([mk('微积分作业')], {}, [{ name: '空组', items: [] }]);
+  assert.deepEqual(groups.map(g => g.name), ['数学', '空组']);
+  assert.equal(groups[1].items.length, 0);
+});

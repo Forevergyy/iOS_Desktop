@@ -9,7 +9,10 @@ const { categorizeAll } = require('./lib/categorize');
 const { IconCache } = require('./lib/icons');
 const { ShellIconExtractor } = require('./lib/shell-icons');
 const { DesktopStore } = require('./lib/store');
-const { defaultConfig, loadOrCreateConfig, DEFAULT_HOTKEY } = require('./lib/config');
+const {
+  defaultConfig, loadOrCreateConfig, writeConfig, sanitizeCustomGroups,
+  sanitizeOverrides, DEFAULT_HOTKEY,
+} = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
 const { parseWallpaperRegOutput, readWallpaperPath, wallpaperDataUrl } = require('./lib/wallpaper');
 const { buildAllowedSet, isAllowedPath } = require('./lib/open-guard');
@@ -41,6 +44,35 @@ function getNativeApi() {
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
+}
+
+function snapshotPath() {
+  return path.join(app.getPath('userData'), 'snapshot.json');
+}
+
+function loadCachedSnapshot() {
+  try {
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath(), 'utf8'));
+    return snapshot && Array.isArray(snapshot.items) ? snapshot : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSnapshot(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.items) || snapshot.items.length === 0) return;
+  try {
+    const file = snapshotPath();
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(snapshot), 'utf8');
+    fs.renameSync(`${file}.tmp`, file);
+  } catch {
+    // 缓存写失败不影响使用
+  }
+}
+
+function isAppFrame(event) {
+  const url = event && event.senderFrame ? event.senderFrame.url : '';
+  return String(url).startsWith('file:');
 }
 
 function createWindow() {
@@ -214,14 +246,19 @@ async function bootstrap() {
       cacheDir: path.join(app.getPath('userData'), 'icon-cache'),
       getIcon: filePath => shellIcons.get(filePath),
     });
-    store = new DesktopStore({ roots, scan, categorizeAll, iconCache, config });
+    store = new DesktopStore({
+      roots, scan, categorizeAll, iconCache, config,
+      initialSnapshot: loadCachedSnapshot(),
+    });
     store.on('update', snapshot => {
+      saveSnapshot(snapshot);
       if (win && !win.isDestroyed()) {
-        win.webContents.send('organizer:update', { wallpaperDataUrl: wallpaperValue, snapshot });
+        win.webContents.send('organizer:update', {
+          wallpaperDataUrl: wallpaperValue, snapshot, config,
+        });
       }
     });
     store.on('scan-error', error => console.error('[scan-error]', error));
-    await store.start();
 
     await createWindow();
 
@@ -237,6 +274,9 @@ async function bootstrap() {
     }
     await createTray();
     console.log('[app] ready');
+
+    // 先出界面与热键，扫描/图标在后台补齐，避免启动被扫描拖慢
+    store.start().catch(error => console.error('[start]', error));
 
     if (process.env.ORG_DEV) win.webContents.openDevTools({ mode: 'detach' });
     if (process.env.ORG_AUTOSHOW) setTimeout(showOrganizer, 1500);
@@ -261,12 +301,12 @@ async function bootstrap() {
   ipcMain.handle('organizer:data', () => ({
     wallpaperDataUrl: wallpaperValue,
     snapshot: store ? store.getSnapshot() : { version: 0, items: [], categories: [] },
+    config,
   }));
 
   ipcMain.handle('organizer:open', async (event, itemPath) => {
     // 只允许打开当前快照里的桌面条目，并且请求必须来自本应用页面
-    const senderUrl = event && event.senderFrame ? event.senderFrame.url : '';
-    if (!String(senderUrl).startsWith('file:')) return '不允许的来源';
+    if (!isAppFrame(event)) return '不允许的来源';
     const snapshot = store ? store.getSnapshot() : { items: [] };
     if (!isAllowedPath(buildAllowedSet(snapshot), itemPath)) return '不允许打开该路径';
 
@@ -300,6 +340,46 @@ async function bootstrap() {
 
   ipcMain.handle('organizer:hide', () => {
     hideOrganizer();
+  });
+
+  ipcMain.handle('organizer:show-in-folder', (event, itemPath) => {
+    if (!isAppFrame(event)) return '不允许的来源';
+    const snapshot = store ? store.getSnapshot() : { items: [] };
+    if (!isAllowedPath(buildAllowedSet(snapshot), itemPath)) return '不允许的路径';
+    shell.showItemInFolder(String(itemPath));
+    return '';
+  });
+
+  ipcMain.handle('organizer:refresh', event => {
+    if (!isAppFrame(event)) return false;
+    if (store) store.refresh();
+    return true;
+  });
+
+  ipcMain.handle('organizer:update-config', (event, patch) => {
+    if (!isAppFrame(event)) return { ok: false, error: '不允许的来源' };
+    const snapshot = store ? store.getSnapshot() : { items: [] };
+    const knownFiles = new Set(snapshot.items.map(item => item.fileName));
+    const customGroups = sanitizeCustomGroups(patch && patch.customGroups)
+      .map(group => ({
+        name: group.name,
+        items: group.items.filter(fileName => knownFiles.has(fileName)),
+      }));
+    const overrides = {};
+    for (const [fileName, category] of Object.entries(sanitizeOverrides(patch && patch.overrides))) {
+      if (knownFiles.has(fileName)) overrides[fileName] = category;
+    }
+    config = { ...config, customGroups, overrides };
+    writeConfig(configPath(), config);
+    if (store) {
+      store.config = config;
+      store.refresh();
+    }
+    return { ok: true, config };
+  });
+
+  ipcMain.handle('organizer:quit', event => {
+    if (isAppFrame(event)) app.quit();
   });
 }
 

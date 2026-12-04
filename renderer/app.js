@@ -10,15 +10,27 @@
   const overlayTitle = document.getElementById('overlay-title');
   const overlayCount = document.getElementById('overlay-count');
   const wallBg = document.getElementById('wall-bg');
+  const ctxEl = document.getElementById('ctx');
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalInput = document.getElementById('modal-input');
+  const modalOk = document.getElementById('modal-ok');
+  const modalCancel = document.getElementById('modal-cancel');
+
+  const BUILTIN = ['网盘', '游戏', '数学', '学业', '项目', '工具', '文档', '杂物'];
+  const COL_WIDTH = 128;
+  const MAX_COLS = 8;
 
   const state = {
     wallpaper: null,
     snapshot: { version: 0, categories: [] },
+    config: { overrides: {}, customGroups: [] },
     cards: new Map(),
     expanded: null,
     fromRect: null,
     panelRect: null,
     anim: null,
+    modalResolve: null,
   };
 
   function applyWallpaper(url) {
@@ -56,6 +68,186 @@
     return node;
   }
 
+  function allGroupNames() {
+    return [...BUILTIN, ...(state.config.customGroups || []).map(group => group.name)];
+  }
+
+  function isBuiltin(name) {
+    return BUILTIN.includes(name);
+  }
+
+  function customizeBase() {
+    return {
+      customGroups: (state.config.customGroups || []).map(group => ({
+        name: group.name,
+        items: [...group.items],
+      })),
+      overrides: { ...(state.config.overrides || {}) },
+    };
+  }
+
+  async function commitConfig(next) {
+    try {
+      const result = await window.organizer.updateConfig({
+        customGroups: next.customGroups,
+        overrides: next.overrides,
+      });
+      if (result && result.ok) state.config = result.config;
+    } catch (error) {
+      console.error('[config]', error);
+    }
+  }
+
+  // ---------- 右键菜单 ----------
+
+  function within(target, selector) {
+    return target instanceof Element && Boolean(target.closest(selector));
+  }
+
+  function closeContextMenu() {
+    ctxEl.hidden = true;
+  }
+
+  function openContextMenu(x, y, entries) {
+    ctxEl.replaceChildren();
+    for (const entry of entries) {
+      if (entry === '-') {
+        const sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        ctxEl.appendChild(sep);
+        continue;
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ctx-item';
+      if (entry.danger) button.classList.add('danger');
+      button.textContent = entry.label;
+      button.addEventListener('click', () => {
+        closeContextMenu();
+        entry.action();
+      });
+      ctxEl.appendChild(button);
+    }
+    ctxEl.hidden = false;
+    const width = ctxEl.offsetWidth;
+    const height = ctxEl.offsetHeight;
+    ctxEl.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+    ctxEl.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  }
+
+  function showBackgroundMenu(x, y) {
+    openContextMenu(x, y, [
+      { label: '新建分组…', action: () => createGroup(null) },
+      { label: '重新扫描桌面', action: () => window.organizer.refresh() },
+      '-',
+      { label: '退出', action: () => window.organizer.quit() },
+    ]);
+  }
+
+  function showCardMenu(name, x, y) {
+    const entries = [];
+    if (!isBuiltin(name)) {
+      entries.push({ label: '重命名分组…', action: () => renameGroup(name) });
+      entries.push({ label: '删除分组', danger: true, action: () => deleteGroup(name) });
+      entries.push('-');
+    }
+    entries.push({ label: '新建分组…', action: () => createGroup(null) });
+    entries.push({ label: '重新扫描桌面', action: () => window.organizer.refresh() });
+    openContextMenu(x, y, entries);
+  }
+
+  function showItemMenu(item, groupName, x, y) {
+    const entries = [
+      { label: '打开', action: () => window.organizer.openItem(item.path) },
+      { label: '打开所在位置', action: () => window.organizer.showInFolder(item.path) },
+      '-',
+    ];
+    for (const target of allGroupNames()) {
+      if (target === groupName) continue;
+      entries.push({ label: `移到「${target}」`, action: () => moveItemTo(item, target) });
+    }
+    entries.push('-');
+    entries.push({ label: '新建分组并移入…', action: () => createGroup(item) });
+    openContextMenu(x, y, entries);
+  }
+
+  // ---------- 分组操作 ----------
+
+  function promptText(title, initial = '') {
+    modalTitle.textContent = title;
+    modalInput.value = initial;
+    modal.hidden = false;
+    modalInput.focus();
+    modalInput.select();
+    return new Promise(resolve => {
+      state.modalResolve = resolve;
+    });
+  }
+
+  function closeModal(value) {
+    modal.hidden = true;
+    const resolve = state.modalResolve;
+    state.modalResolve = null;
+    if (resolve) resolve(value);
+  }
+
+  async function askGroupName(title, initial = '') {
+    let name = await promptText(title, initial);
+    if (!name) return null;
+    while (allGroupNames().includes(name)) {
+      name = await promptText('名称已存在，请换一个', name);
+      if (!name) return null;
+    }
+    return name;
+  }
+
+  async function createGroup(withItem) {
+    const name = await askGroupName(withItem ? `新建分组并移入「${withItem.name}」` : '新建分组名称');
+    if (!name) return;
+    const next = customizeBase();
+    next.customGroups = next.customGroups.map(group => ({
+      name: group.name,
+      items: withItem ? group.items.filter(fileName => fileName !== withItem.fileName) : group.items,
+    }));
+    next.customGroups.push({ name, items: withItem ? [withItem.fileName] : [] });
+    if (withItem) delete next.overrides[withItem.fileName];
+    await commitConfig(next);
+  }
+
+  async function renameGroup(oldName) {
+    const name = await askGroupName(`重命名分组「${oldName}」`, oldName);
+    if (!name || name === oldName) return;
+    const next = customizeBase();
+    const group = next.customGroups.find(item => item.name === oldName);
+    if (!group) return;
+    group.name = name;
+    await commitConfig(next);
+  }
+
+  async function deleteGroup(name) {
+    const next = customizeBase();
+    next.customGroups = next.customGroups.filter(group => group.name !== name);
+    await commitConfig(next);
+  }
+
+  async function moveItemTo(item, targetName) {
+    const next = customizeBase();
+    next.customGroups = next.customGroups.map(group => ({
+      name: group.name,
+      items: group.items.filter(fileName => fileName !== item.fileName),
+    }));
+    delete next.overrides[item.fileName];
+    if (isBuiltin(targetName)) {
+      next.overrides[item.fileName] = targetName;
+    } else {
+      const group = next.customGroups.find(entry => entry.name === targetName);
+      if (group && !group.items.includes(item.fileName)) group.items.push(item.fileName);
+    }
+    await commitConfig(next);
+  }
+
+  // ---------- 主屏渲染 ----------
+
   function buildCard(name) {
     const card = document.createElement('button');
     card.type = 'button';
@@ -78,6 +270,11 @@
 
     card.append(tile, label);
     card.addEventListener('click', () => expandCard(name));
+    card.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      showCardMenu(name, event.clientX, event.clientY);
+    });
     return { card, preview, nameEl, countEl, signature: '' };
   }
 
@@ -91,7 +288,15 @@
     if (signature === ref.signature) return;
     ref.signature = signature;
     const frag = document.createDocumentFragment();
-    for (const item of limited) frag.appendChild(makeIcon(item, 'mini'));
+    for (const item of limited) {
+      const cell = document.createElement('div');
+      cell.className = 'mini-item';
+      const name = document.createElement('span');
+      name.className = 'mini-name';
+      name.textContent = item.name;
+      cell.append(makeIcon(item, 'mini'), name);
+      frag.appendChild(cell);
+    }
     ref.preview.replaceChildren(frag);
   }
 
@@ -116,16 +321,23 @@
     }
   }
 
+  // ---------- 展开视图 ----------
+
   function renderExpanded(group) {
     overlayTitle.textContent = group.name;
     overlayCount.textContent = `${group.items.length} 项`;
     const count = group.items.length;
-    const maxCols = 8;
-    let cols = Math.min(count, maxCols);
-    // 避免最后一排只剩一项
+    let cols = Math.min(count || 1, MAX_COLS);
     if (count > cols && count % cols === 1 && cols > 1) cols -= 1;
-    overlayGrid.style.gridTemplateColumns = `repeat(${cols}, 104px)`;
+    overlayGrid.style.gridTemplateColumns = `repeat(${cols}, ${COL_WIDTH}px)`;
+
     const frag = document.createDocumentFragment();
+    if (count === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'empty-hint';
+      hint.textContent = '这个分组还没有项目。右键任意项目，选择“移到”这里。';
+      frag.appendChild(hint);
+    }
     for (const item of group.items) {
       const app = document.createElement('button');
       app.type = 'button';
@@ -138,13 +350,18 @@
       app.addEventListener('click', () => {
         Promise.resolve(window.organizer.openItem(item.path)).catch(() => {});
       });
+      app.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        showItemMenu(item, group.name, event.clientX, event.clientY);
+      });
       frag.appendChild(app);
     }
     overlayGrid.replaceChildren(frag);
   }
 
   function expandCard(name) {
-    const group = state.snapshot.categories.find(groupItem => groupItem.name === name);
+    const group = state.snapshot.categories.find(entry => entry.name === name);
     if (!group || state.expanded) return;
     state.expanded = name;
     renderExpanded(group);
@@ -220,6 +437,8 @@
     state.fromRect = null;
   }
 
+  // ---------- 数据与事件 ----------
+
   function applyData(data) {
     if (!data) return;
     const wallpaper = data.wallpaperDataUrl || null;
@@ -227,6 +446,7 @@
       state.wallpaper = wallpaper;
       applyWallpaper(wallpaper);
     }
+    if (data.config) state.config = data.config;
     const snapshot = data.snapshot || { version: 0, categories: [] };
     state.snapshot = snapshot;
     renderHome(snapshot.categories || []);
@@ -247,6 +467,12 @@
 
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    if (!modal.hidden) return;
+    if (!ctxEl.hidden) {
+      event.preventDefault();
+      closeContextMenu();
+      return;
+    }
     if (state.expanded) {
       event.preventDefault();
       collapse();
@@ -255,19 +481,55 @@
     }
   });
 
+  modalOk.addEventListener('click', () => closeModal(modalInput.value.trim()));
+  modalCancel.addEventListener('click', () => closeModal(null));
+  modalInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModal(modalInput.value.trim());
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModal(null);
+    }
+  });
+  modal.addEventListener('click', event => {
+    if (event.target === modal) closeModal(null);
+  });
+
+  document.addEventListener('click', event => {
+    if (!ctxEl.hidden && !within(event.target, '#ctx')) closeContextMenu();
+  });
+  document.addEventListener('scroll', closeContextMenu, true);
+
+  document.addEventListener('contextmenu', event => {
+    if (within(event.target, '#ctx') || within(event.target, '#modal')) return;
+    if (within(event.target, '.card') || within(event.target, '.app')) return;
+    if (within(event.target, '#overlay-panel')) return;
+    event.preventDefault();
+    showBackgroundMenu(event.clientX, event.clientY);
+  });
+
   overlay.addEventListener('click', event => {
     if (event.target === overlay) collapse();
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) resetToHome();
-    else tick();
+    if (document.hidden) {
+      resetToHome();
+      closeContextMenu();
+      if (!modal.hidden) closeModal(null);
+    } else {
+      tick();
+    }
   });
 
   window.organizer.onUpdate(payload => applyData(payload));
   window.organizer.onShow(() => {
     tick();
     collapse();
+    closeContextMenu();
     load();
   });
 
