@@ -3,9 +3,11 @@ const {
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const { scan, readDesktopRoots, expandEnv } = require('./lib/scan-desktop');
 const { categorizeAll } = require('./lib/categorize');
 const { IconCache } = require('./lib/icons');
+const { ShellIconExtractor } = require('./lib/shell-icons');
 const { DesktopStore } = require('./lib/store');
 const { defaultConfig, loadOrCreateConfig, DEFAULT_HOTKEY } = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
@@ -17,6 +19,24 @@ let store = null;
 let config = defaultConfig();
 let wallpaperValue = null;
 let quitting = false;
+let nativeApi;
+
+function getNativeApi() {
+  if (nativeApi !== undefined) return nativeApi;
+  try {
+    const koffi = require('koffi');
+    const user32 = koffi.load('user32.dll');
+    nativeApi = {
+      setWindowPos: user32.func('bool __stdcall SetWindowPos(intptr_t hWnd, intptr_t hWndInsertAfter, int X, int Y, int cx, int cy, uint32_t uFlags)'),
+      allowSetForegroundWindow: user32.func('bool __stdcall AllowSetForegroundWindow(int32_t dwProcessId)'),
+    };
+    console.log('[native] koffi ready');
+  } catch (error) {
+    console.error('[native] koffi unavailable:', error && error.message);
+    nativeApi = null;
+  }
+  return nativeApi;
+}
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
@@ -43,11 +63,7 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.on('blur', () => {
-    if (!win || win.isDestroyed()) return;
-    if (win.webContents.isDevToolsOpened() && win.webContents.isDevToolsFocused()) return;
-    if (win.isVisible()) hideOrganizer();
-  });
+  // 失焦不隐藏：把桌面留在应用窗口后面，像真正的桌面一样
   // 托盘程序：关闭窗口时只收起，不销毁
   win.on('close', event => {
     if (quitting) return;
@@ -63,6 +79,7 @@ function createWindow() {
 function showOrganizer() {
   if (!win || win.isDestroyed()) return;
   const started = performance.now();
+  win.setAlwaysOnTop(true);
   win.setBounds(screen.getPrimaryDisplay().bounds);
   win.show();
   win.focus();
@@ -72,6 +89,32 @@ function showOrganizer() {
 
 function hideOrganizer() {
   if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+}
+
+// 把启动器压到普通窗口栈底，让随后打开的应用盖在 iOS 桌面上。
+function sendWindowToBottom() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const handle = win.getNativeWindowHandle();
+    const hwnd = handle.length >= 8
+      ? handle.readBigUInt64LE(0)
+      : BigInt(handle.readUInt32LE(0));
+    const api = getNativeApi();
+    if (api) {
+      // HWND_BOTTOM = 1；NOMOVE | NOSIZE | NOACTIVATE = 0x13
+      api.setWindowPos(Number(hwnd), 1, 0, 0, 0, 0, 0x13);
+      return;
+    }
+    const script = [
+      'Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public static class ZOrder { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags); }\'',
+      `[void][ZOrder]::SetWindowPos([IntPtr]::new([Int64]${hwnd.toString()}), [IntPtr]::new(1), 0, 0, 0, 0, 0x13)`,
+    ].join('\r\n');
+    execFile('powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true }, () => {});
+  } catch {
+    // 失败时保持原层级，不影响打开
+  }
 }
 
 function toggleOrganizer() {
@@ -163,12 +206,12 @@ async function bootstrap() {
     );
 
     const roots = await readDesktopRoots();
+    const iconScript = path.join(__dirname, 'lib', 'extract-icons.ps1')
+      .replace('app.asar', 'app.asar.unpacked');
+    const shellIcons = new ShellIconExtractor({ scriptPath: iconScript });
     const iconCache = new IconCache({
       cacheDir: path.join(app.getPath('userData'), 'icon-cache'),
-      getIcon: async filePath => {
-        const image = await app.getFileIcon(filePath, { size: 'large' });
-        return image.isEmpty() ? null : image.toDataURL();
-      },
+      getIcon: filePath => shellIcons.get(filePath),
     });
     store = new DesktopStore({ roots, scan, categorizeAll, iconCache, config });
     store.on('update', snapshot => {
@@ -220,12 +263,32 @@ async function bootstrap() {
   }));
 
   ipcMain.handle('organizer:open', async (_event, itemPath) => {
-    hideOrganizer();
-    try {
-      return await shell.openPath(String(itemPath || ''));
-    } catch (error) {
-      return String(error);
+    // 打开前取消置顶并授权新进程置前；等应用起来后再把桌面沉到栈底
+    if (win && !win.isDestroyed()) {
+      win.setAlwaysOnTop(false);
+      const api = getNativeApi();
+      if (api) {
+        // ASFW_ANY = -1，允许随后启动的程序把窗口置前
+        try { api.allowSetForegroundWindow(-1); } catch { /* 忽略 */ }
+      }
     }
+    let error;
+    try {
+      error = await shell.openPath(String(itemPath || ''));
+    } catch (caught) {
+      error = String(caught);
+    }
+    if (!error) {
+      setTimeout(sendWindowToBottom, 400);
+      setTimeout(sendWindowToBottom, 1500);
+    }
+    if (error && win && !win.isDestroyed()) {
+      // 打开失败时恢复桌面在最前，避免界面沉到窗口后面
+      win.setAlwaysOnTop(true);
+      win.show();
+      win.focus();
+    }
+    return error;
   });
 
   ipcMain.handle('organizer:hide', () => {

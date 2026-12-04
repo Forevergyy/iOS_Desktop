@@ -26,6 +26,10 @@
       "lib/**",
       "package.json"
     ],
+    "asarUnpack": [
+      "lib/extract-icons.ps1",
+      "node_modules/koffi/**"
+    ],
     "win": {
       "target": [
         "portable"
@@ -35,5 +39,8 @@
   "devDependencies": {
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "koffi": "^3.4.0"
   }
 }

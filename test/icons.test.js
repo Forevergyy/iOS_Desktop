@@ -30,6 +30,16 @@ test('mtime/size 变化使缓存失效', async () => {
   assert.equal(calls, 2);
 });
 
+test('缓存版本变化使旧缓存失效', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'icon-'));
+  let calls = 0;
+  const getIcon = async () => { calls++; return 'data:image/png;base64,AAA'; };
+  const it = item('C:\\a.lnk');
+  await new IconCache({ cacheDir, version: 'v1', getIcon }).get(it);
+  await new IconCache({ cacheDir, version: 'v2', getIcon }).get(it);
+  assert.equal(calls, 2);
+});
+
 test('getIcon 失败返回 null 且不缓存', async () => {
   let calls = 0;
   const cache = new IconCache({
