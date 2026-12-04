@@ -12,6 +12,7 @@ const { DesktopStore } = require('./lib/store');
 const { defaultConfig, loadOrCreateConfig, DEFAULT_HOTKEY } = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
 const { parseWallpaperRegOutput, readWallpaperPath, wallpaperDataUrl } = require('./lib/wallpaper');
+const { buildAllowedSet, isAllowedPath } = require('./lib/open-guard');
 
 let win = null;
 let tray = null;
@@ -262,7 +263,13 @@ async function bootstrap() {
     snapshot: store ? store.getSnapshot() : { version: 0, items: [], categories: [] },
   }));
 
-  ipcMain.handle('organizer:open', async (_event, itemPath) => {
+  ipcMain.handle('organizer:open', async (event, itemPath) => {
+    // 只允许打开当前快照里的桌面条目，并且请求必须来自本应用页面
+    const senderUrl = event && event.senderFrame ? event.senderFrame.url : '';
+    if (!String(senderUrl).startsWith('file:')) return '不允许的来源';
+    const snapshot = store ? store.getSnapshot() : { items: [] };
+    if (!isAllowedPath(buildAllowedSet(snapshot), itemPath)) return '不允许打开该路径';
+
     // 打开前取消置顶并授权新进程置前；等应用起来后再把桌面沉到栈底
     if (win && !win.isDestroyed()) {
       win.setAlwaysOnTop(false);
