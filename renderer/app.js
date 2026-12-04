@@ -9,6 +9,7 @@
   const overlayGrid = document.getElementById('overlay-grid');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayCount = document.getElementById('overlay-count');
+  const overlayPager = document.getElementById('overlay-pager');
   const wallBg = document.getElementById('wall-bg');
   const ctxEl = document.getElementById('ctx');
   const modal = document.getElementById('modal');
@@ -45,7 +46,9 @@
 
   const BUILTIN = ['网盘', '游戏', '数学', '学业', '项目', '工具', '文档', '杂物'];
   const COL_WIDTH = 128;
-  const MAX_COLS = 8;
+  const PAGE_SIZE = 9;
+  const PAGE_COOLDOWN_MS = 420;
+  const WHEEL_THRESHOLD = 90;
   const COLORS = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#a78bfa', '#f472b6', '#94a3b8', '#2dd4bf'];
   const EMOJIS = ['', '📚', '🧮', '🎮', '🧰', '💻', '☁️', '📄', '📦', '🎵', '🎨', '⭐'];
 
@@ -72,6 +75,8 @@
     modalResolve: null,
     undoStack: [],
     library: { query: '', items: [], activeIndex: 0 },
+    page: 0,
+    expandedGroup: null,
   };
 
   let dragState = null;
@@ -706,22 +711,40 @@
     return settings().animations === false ? 0 : fallback;
   }
 
-  function renderExpanded(group) {
-    overlayTitle.textContent = displayName(group.name);
-    overlayCount.textContent = `${group.items.length} 项`;
-    const count = group.items.length;
-    let cols = Math.min(count || 1, MAX_COLS);
-    if (count > cols && count % cols === 1 && cols > 1) cols -= 1;
+  function pageCount() {
+    const total = state.expandedGroup ? state.expandedGroup.items.length : 0;
+    return Math.max(1, Math.ceil(total / PAGE_SIZE));
+  }
+
+  function changePage(delta) {
+    if (!state.expanded) return false;
+    const next = state.page + delta;
+    if (next < 0 || next >= pageCount()) return false;
+    state.page = next;
+    renderExpandedPage();
+    return true;
+  }
+
+  function renderExpandedPage() {
+    const group = state.expandedGroup;
+    if (!group) return;
+    const total = group.items.length;
+    const pages = pageCount();
+    state.page = Math.max(0, Math.min(state.page, pages - 1));
+    const start = state.page * PAGE_SIZE;
+    const items = group.items.slice(start, start + PAGE_SIZE);
+    const cols = Math.max(1, Math.min(items.length, 3));
     overlayGrid.style.gridTemplateColumns = `repeat(${cols}, ${COL_WIDTH}px)`;
+    overlayCount.textContent = `${total} 项 · 第 ${state.page + 1}/${pages} 页`;
 
     const frag = document.createDocumentFragment();
-    if (count === 0) {
+    if (total === 0) {
       const hint = document.createElement('div');
       hint.className = 'empty-hint';
       hint.textContent = '这个分组还没有项目。右键任意项目，选择“移动到…”这里。';
       frag.appendChild(hint);
     }
-    for (const item of group.items) {
+    for (const item of items) {
       const app = document.createElement('button');
       app.type = 'button';
       app.className = 'app';
@@ -777,6 +800,29 @@
       frag.appendChild(app);
     }
     overlayGrid.replaceChildren(frag);
+
+    overlayPager.replaceChildren();
+    if (pages > 1) {
+      for (let index = 0; index < pages; index += 1) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'pager-dot';
+        if (index === state.page) dot.classList.add('active');
+        dot.setAttribute('aria-label', `第 ${index + 1} 页`);
+        dot.addEventListener('click', () => {
+          state.page = index;
+          renderExpandedPage();
+        });
+        overlayPager.appendChild(dot);
+      }
+    }
+  }
+
+  function renderExpanded(group) {
+    state.expandedGroup = group;
+    state.page = 0;
+    overlayTitle.textContent = displayName(group.name);
+    renderExpandedPage();
   }
 
   function expandCard(name) {
@@ -816,7 +862,10 @@
     gridEl.classList.remove('dimmed');
     overlay.hidden = true;
     overlayGrid.replaceChildren();
+    overlayPager.replaceChildren();
     state.expanded = null;
+    state.expandedGroup = null;
+    state.page = 0;
     state.anim = null;
     state.fromRect = null;
   }
@@ -852,7 +901,10 @@
     gridEl.classList.remove('dimmed');
     overlay.hidden = true;
     overlayGrid.replaceChildren();
+    overlayPager.replaceChildren();
     state.expanded = null;
+    state.expandedGroup = null;
+    state.page = 0;
     state.fromRect = null;
   }
 
@@ -1039,8 +1091,13 @@
     if (!libraryEl.hidden) renderLibrary();
     if (state.expanded) {
       const group = snapshot.categories.find(item => item.name === state.expanded);
-      if (group) renderExpanded(group);
-      else resetToHome();
+      if (group) {
+        state.expandedGroup = group;
+        state.page = Math.min(state.page, pageCount() - 1);
+        renderExpandedPage();
+      } else {
+        resetToHome();
+      }
     }
   }
 
@@ -1200,6 +1257,23 @@
   overlay.addEventListener('click', event => {
     if (event.target === overlay) collapse();
   });
+
+  let wheelAccum = 0;
+  let wheelLockUntil = 0;
+  overlay.addEventListener('wheel', event => {
+    if (!state.expanded) return;
+    event.preventDefault();
+    const now = Date.now();
+    if (now < wheelLockUntil) {
+      wheelAccum = 0;
+      return;
+    }
+    wheelAccum += event.deltaY;
+    if (Math.abs(wheelAccum) < WHEEL_THRESHOLD) return;
+    const direction = wheelAccum > 0 ? 1 : -1;
+    wheelAccum = 0;
+    if (changePage(direction)) wheelLockUntil = now + PAGE_COOLDOWN_MS;
+  }, { passive: false });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

@@ -248,8 +248,8 @@ body.animating #overlay-panel { background: rgba(26, 32, 56, 0.92); }
   width: fit-content;
   min-width: 440px;
   max-width: min(76vw, 1000px);
-  max-height: 76vh;
-  overflow: auto;
+  max-height: 80vh;
+  overflow: hidden;
   padding: 24px 28px 28px;
   border-radius: 30px;
   background: rgba(24, 30, 54, 0.55);
@@ -433,6 +433,30 @@ body.animating #overlay-panel { background: rgba(26, 32, 56, 0.92); }
   padding: 18px 4px;
   font-size: 13px;
   opacity: 0.55;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  min-height: 8px;
+}
+
+.pager-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.pager-dot.active {
+  background: rgba(160, 190, 255, 0.95);
+  transform: scale(1.15);
 }
 
 .picker-box { width: min(460px, 88vw); }
