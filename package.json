@@ -1,21 +1,39 @@
 {
   "name": "ios-desktop-organizer",
   "version": "1.0.0",
-  "description": "",
+  "description": "iOS 风格的全屏桌面整理器",
   "main": "main.js",
-  "directories": {
-    "doc": "docs"
-  },
   "scripts": {
     "test": "node --test",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "private": "true",
+  "build": {
+    "appId": "com.lenovo.iosdesktop",
+    "productName": "iOS桌面",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "lib/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    }
+  },
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   }
 }
