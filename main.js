@@ -3,11 +3,12 @@ const {
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { scan, readDesktopRoots } = require('./lib/scan-desktop');
+const { scan, readDesktopRoots, expandEnv } = require('./lib/scan-desktop');
 const { categorizeAll } = require('./lib/categorize');
 const { IconCache } = require('./lib/icons');
 const { DesktopStore } = require('./lib/store');
-const { defaultConfig, mergeConfig } = require('./lib/config');
+const { defaultConfig, loadOrCreateConfig, DEFAULT_HOTKEY } = require('./lib/config');
+const { registerWithFallback } = require('./lib/hotkey');
 const { parseWallpaperRegOutput, readWallpaperPath, wallpaperDataUrl } = require('./lib/wallpaper');
 
 let win = null;
@@ -15,21 +16,19 @@ let tray = null;
 let store = null;
 let config = defaultConfig();
 let wallpaperValue = null;
+let quitting = false;
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json');
 }
 
-function loadConfig() {
-  try {
-    return mergeConfig(JSON.parse(fs.readFileSync(configPath(), 'utf8')));
-  } catch {
-    return defaultConfig();
-  }
-}
-
 function createWindow() {
+  const { bounds } = screen.getPrimaryDisplay();
   win = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     show: false,
     frame: false,
     resizable: false,
@@ -45,13 +44,24 @@ function createWindow() {
     },
   });
   win.on('blur', () => {
-    if (win && win.isVisible()) hideOrganizer();
+    if (!win || win.isDestroyed()) return;
+    if (win.webContents.isDevToolsOpened() && win.webContents.isDevToolsFocused()) return;
+    if (win.isVisible()) hideOrganizer();
+  });
+  // 托盘程序：关闭窗口时只收起，不销毁
+  win.on('close', event => {
+    if (quitting) return;
+    event.preventDefault();
+    hideOrganizer();
+  });
+  win.on('closed', () => {
+    win = null;
   });
   return win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
 function showOrganizer() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   const started = performance.now();
   win.setBounds(screen.getPrimaryDisplay().bounds);
   win.show();
@@ -61,11 +71,11 @@ function showOrganizer() {
 }
 
 function hideOrganizer() {
-  if (win && win.isVisible()) win.hide();
+  if (win && !win.isDestroyed() && win.isVisible()) win.hide();
 }
 
 function toggleOrganizer() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   if (win.isVisible()) hideOrganizer();
   else showOrganizer();
 }
@@ -113,6 +123,9 @@ async function captureScreenshots(prefix) {
           "window.organizer.openItem('Z:\\\\nope\\\\missing.lnk')",
         );
         console.log('[probe] open missing →', JSON.stringify(openError));
+        win.close();
+        await new Promise(resolve => setTimeout(resolve, 200));
+        console.log('[probe] close survived', Boolean(win && !win.isDestroyed()));
         console.log('[screenshot] saved');
       } catch (error) {
         console.error('[screenshot]', error);
@@ -144,9 +157,9 @@ async function bootstrap() {
   app.on('second-instance', () => showOrganizer());
 
   app.whenReady().then(async () => {
-    config = loadConfig();
+    config = loadOrCreateConfig(configPath(), file => console.log('[config] created', file));
     wallpaperValue = await wallpaperDataUrl(
-      parseWallpaperRegOutput(await readWallpaperPath()) || '',
+      expandEnv(parseWallpaperRegOutput(await readWallpaperPath()) || '', process.env),
     );
 
     const roots = await readDesktopRoots();
@@ -168,8 +181,16 @@ async function bootstrap() {
 
     await createWindow();
 
-    const registered = globalShortcut.register(config.hotkey, toggleOrganizer);
-    if (!registered) console.warn(`[hotkey] 注册失败，可在配置中更换: ${config.hotkey}`);
+    const usedHotkey = registerWithFallback(
+      accelerator => globalShortcut.register(accelerator, toggleOrganizer),
+      config.hotkey,
+      DEFAULT_HOTKEY,
+    );
+    if (!usedHotkey) {
+      console.warn('[hotkey] 所有热键注册失败，可通过托盘菜单显示');
+    } else if (usedHotkey !== config.hotkey) {
+      console.warn(`[hotkey] ${config.hotkey} 不可用，已改用 ${usedHotkey}`);
+    }
     await createTray();
     console.log('[app] ready');
 
@@ -178,6 +199,10 @@ async function bootstrap() {
     if (process.env.ORG_SCREENSHOT) captureScreenshots(process.env.ORG_SCREENSHOT);
   }).catch(error => {
     console.error('[app] 启动失败', error);
+  });
+
+  app.on('before-quit', () => {
+    quitting = true;
   });
 
   app.on('will-quit', () => {
