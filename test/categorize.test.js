@@ -72,3 +72,13 @@ test('按 orders 自定义排序，未列入的按名称排在后面', () => {
   const groups = categorizeAll(items, {}, [], { 工具: ['C.lnk', 'A.lnk'] });
   assert.deepEqual(groups[0].items.map(item => item.fileName), ['C.lnk', 'A.lnk', 'B.lnk']);
 });
+
+test('groupOrder 控制分组顺序，未列入的保持默认顺序', () => {
+  const items = [
+    mk('数学'),
+    mk('WeChat.lnk', { kind: 'shortcut' }),
+    mk('说明.docx', { kind: 'document' }),
+  ];
+  const groups = categorizeAll(items, {}, [], {}, ['工具', '数学']);
+  assert.deepEqual(groups.map(group => group.name), ['工具', '数学', '文档']);
+});

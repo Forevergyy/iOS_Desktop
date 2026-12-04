@@ -5,7 +5,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const {
   defaultConfig, loadOrCreateConfig, sanitizeCustomGroups, sanitizeOverrides,
-  sanitizeOrders,
+  sanitizeOrders, sanitizeGroupOrder, sanitizeLabels,
 } = require('../lib/config.js');
 
 test('配置文件缺失时创建默认配置', () => {
@@ -46,6 +46,18 @@ test('orders 清洗只保留字符串数组', () => {
   assert.deepEqual(
     sanitizeOrders({ 工具: ['a', 'a', 1], 数学: 'bad', '': ['x'] }),
     { 工具: ['a'] },
+  );
+});
+
+test('groupOrder 清洗去重并保留字符串', () => {
+  assert.deepEqual(sanitizeGroupOrder(['数学', '数学', 1, '', '工具']), ['数学', '工具']);
+  assert.deepEqual(sanitizeGroupOrder('bad'), []);
+});
+
+test('labels 清洗：去空白、忽略同名与非字符串', () => {
+  assert.deepEqual(
+    sanitizeLabels({ 数学: '  数学课  ', 工具: '工具', 文档: 42, '': 'x' }),
+    { 数学: '数学课' },
   );
 });
 

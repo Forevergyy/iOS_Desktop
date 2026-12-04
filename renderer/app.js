@@ -79,6 +79,10 @@
     return [...BUILTIN, ...(state.config.customGroups || []).map(group => group.name)];
   }
 
+  function displayName(name) {
+    return (state.config.labels && state.config.labels[name]) || name;
+  }
+
   function isBuiltin(name) {
     return BUILTIN.includes(name);
   }
@@ -93,6 +97,8 @@
       orders: Object.fromEntries(
         Object.entries(state.config.orders || {}).map(([name, files]) => [name, [...files]]),
       ),
+      groupOrder: [...(state.config.groupOrder || [])],
+      labels: { ...(state.config.labels || {}) },
     };
   }
 
@@ -102,6 +108,8 @@
         customGroups: next.customGroups,
         overrides: next.overrides,
         orders: next.orders || {},
+        groupOrder: next.groupOrder || [],
+        labels: next.labels || {},
       });
       if (result && result.ok) state.config = result.config;
     } catch (error) {
@@ -113,6 +121,12 @@
 
   function within(target, selector) {
     return target instanceof Element && Boolean(target.closest(selector));
+  }
+
+  function clearDropTargets() {
+    for (const node of document.querySelectorAll('.drop-target')) {
+      node.classList.remove('drop-target');
+    }
   }
 
   function closeContextMenu() {
@@ -156,12 +170,13 @@
   }
 
   function showCardMenu(name, x, y) {
-    const entries = [];
+    const entries = [
+      { label: '重命名分组…', action: () => renameGroup(name) },
+    ];
     if (!isBuiltin(name)) {
-      entries.push({ label: '重命名分组…', action: () => renameGroup(name) });
       entries.push({ label: '删除分组', danger: true, action: () => deleteGroup(name) });
-      entries.push('-');
     }
+    entries.push('-');
     entries.push({ label: '新建分组…', action: () => createGroup(null) });
     entries.push({ label: '重新扫描桌面', action: () => window.organizer.refresh() });
     openContextMenu(x, y, entries);
@@ -195,7 +210,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'picker-item';
-      button.textContent = name;
+      button.textContent = displayName(name);
       button.addEventListener('click', () => {
         closePicker();
         moveItemTo(item, name);
@@ -249,12 +264,39 @@
   }
 
   async function renameGroup(oldName) {
-    const name = await askGroupName(`重命名分组「${oldName}」`, oldName);
-    if (!name || name === oldName) return;
+    const current = displayName(oldName);
+    let name = await promptText(`重命名分组「${current}」`, current);
+    if (name === null) return;
+    name = name.trim();
+    if (!name) return;
+    const others = allGroupNames()
+      .filter(groupName => groupName !== oldName)
+      .map(displayName);
+    while (others.includes(name)) {
+      name = await promptText('名称已存在，请换一个', name);
+      if (name === null) return;
+      name = name.trim();
+      if (!name) return;
+    }
     const next = customizeBase();
-    const group = next.customGroups.find(item => item.name === oldName);
-    if (!group) return;
-    group.name = name;
+    if (isBuiltin(oldName)) {
+      if (name === oldName) delete next.labels[oldName];
+      else next.labels[oldName] = name;
+    } else {
+      if (name === oldName) return;
+      const group = next.customGroups.find(item => item.name === oldName);
+      if (!group) return;
+      group.name = name;
+      if (next.orders[oldName]) {
+        next.orders[name] = next.orders[oldName];
+        delete next.orders[oldName];
+      }
+      next.groupOrder = next.groupOrder.map(entry => (entry === oldName ? name : entry));
+      if (next.labels[oldName]) {
+        next.labels[name] = next.labels[oldName];
+        delete next.labels[oldName];
+      }
+    }
     await commitConfig(next);
   }
 
@@ -303,11 +345,47 @@
     label.append(nameEl, countEl);
 
     card.append(tile, label);
-    card.addEventListener('click', () => expandCard(name));
+    card.draggable = true;
+    card.addEventListener('click', () => {
+      if (Date.now() < suppressClickUntil) return;
+      expandCard(name);
+    });
     card.addEventListener('contextmenu', event => {
       event.preventDefault();
       event.stopPropagation();
       showCardMenu(name, event.clientX, event.clientY);
+    });
+    card.addEventListener('dragstart', event => {
+      dragState = { type: 'group', groupName: name };
+      suppressClickUntil = Date.now() + 500;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', name);
+      card.classList.add('dragging');
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      clearDropTargets();
+      dragState = null;
+    });
+    card.addEventListener('dragover', event => {
+      if (!dragState || dragState.type !== 'group' || dragState.groupName === name) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      card.classList.add('drop-target');
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('drop-target'));
+    card.addEventListener('drop', event => {
+      event.preventDefault();
+      card.classList.remove('drop-target');
+      if (!dragState || dragState.type !== 'group' || dragState.groupName === name) return;
+      const names = state.snapshot.categories
+        .map(group => group.name)
+        .filter(groupName => groupName !== dragState.groupName);
+      const index = names.indexOf(name);
+      names.splice(index < 0 ? names.length : index, 0, dragState.groupName);
+      const next = customizeBase();
+      next.groupOrder = names;
+      commitConfig(next);
     });
     return { card, preview, nameEl, countEl, signature: '' };
   }
@@ -348,7 +426,7 @@
         ref = buildCard(group.name);
         state.cards.set(group.name, ref);
       }
-      ref.nameEl.textContent = group.name;
+      ref.nameEl.textContent = displayName(group.name);
       ref.countEl.textContent = String(group.items.length);
       renderPreview(ref, group.items);
       gridEl.appendChild(ref.card);
@@ -358,7 +436,7 @@
   // ---------- 展开视图 ----------
 
   function renderExpanded(group) {
-    overlayTitle.textContent = group.name;
+    overlayTitle.textContent = displayName(group.name);
     overlayCount.textContent = `${group.items.length} 项`;
     const count = group.items.length;
     let cols = Math.min(count || 1, MAX_COLS);
@@ -392,7 +470,7 @@
         showItemMenu(item, group.name, event.clientX, event.clientY);
       });
       app.addEventListener('dragstart', event => {
-        dragState = { fileName: item.fileName, groupName: group.name };
+        dragState = { type: 'item', fileName: item.fileName, groupName: group.name };
         suppressClickUntil = Date.now() + 500;
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', item.fileName);
@@ -400,13 +478,11 @@
       });
       app.addEventListener('dragend', () => {
         app.classList.remove('dragging');
-        for (const node of overlayGrid.querySelectorAll('.drop-target')) {
-          node.classList.remove('drop-target');
-        }
+        clearDropTargets();
         dragState = null;
       });
       app.addEventListener('dragover', event => {
-        if (!dragState || dragState.groupName !== group.name) return;
+        if (!dragState || dragState.type !== 'item' || dragState.groupName !== group.name) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
         app.classList.add('drop-target');
@@ -415,7 +491,7 @@
       app.addEventListener('drop', event => {
         event.preventDefault();
         app.classList.remove('drop-target');
-        if (!dragState || dragState.groupName !== group.name || dragState.fileName === item.fileName) return;
+        if (!dragState || dragState.type !== 'item' || dragState.groupName !== group.name || dragState.fileName === item.fileName) return;
         const names = group.items
           .map(entry => entry.fileName)
           .filter(fileName => fileName !== dragState.fileName);

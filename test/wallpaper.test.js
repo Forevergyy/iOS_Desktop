@@ -16,8 +16,12 @@ const { defaultConfig, mergeConfig } = require('../lib/config.js');
 
 test('mergeConfig 无效输入回退默认值', () => {
   assert.deepEqual(mergeConfig(null), defaultConfig());
-  assert.deepEqual(mergeConfig({ hotkey: 123 }),
-    { hotkey: 'Control+Alt+Space', overrides: {}, customGroups: [], orders: {} });
-  assert.deepEqual(mergeConfig({ hotkey: 'Control+Shift+D', overrides: { a: '工具' } }),
-    { hotkey: 'Control+Shift+D', overrides: { a: '工具' }, customGroups: [], orders: {} });
+  assert.deepEqual(mergeConfig({ hotkey: 123 }), {
+    hotkey: 'Control+Alt+Space', overrides: {}, customGroups: [],
+    orders: {}, groupOrder: [], labels: {},
+  });
+  assert.deepEqual(mergeConfig({ hotkey: 'Control+Shift+D', overrides: { a: '工具' } }), {
+    hotkey: 'Control+Shift+D', overrides: { a: '工具' }, customGroups: [],
+    orders: {}, groupOrder: [], labels: {},
+  });
 });

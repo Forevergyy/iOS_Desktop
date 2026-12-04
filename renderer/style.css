@@ -330,6 +330,13 @@ body.animating #overlay-panel { background: rgba(26, 32, 56, 0.92); }
   outline: 1px solid rgba(140, 175, 255, 0.5);
 }
 
+.card.dragging { opacity: 0.35; }
+
+.card.drop-target .tile {
+  outline: 2px solid rgba(140, 175, 255, 0.6);
+  outline-offset: 2px;
+}
+
 .ctx {
   position: fixed;
   z-index: 50;

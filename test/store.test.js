@@ -109,17 +109,17 @@ test('watcher 报错后自动重建', async (t) => {
   store.dispose();
 });
 
-test('refresh 把 orders 传给分类函数', async () => {
+test('refresh 把 orders 与 groupOrder 传给分类函数', async () => {
   let received;
   const { store } = makeStore({
-    config: { orders: { 工具: ['a.lnk'] } },
-    categorizeAll: (items, overrides, customGroups, orders) => {
-      received = orders;
+    config: { orders: { 工具: ['a.lnk'] }, groupOrder: ['数学'] },
+    categorizeAll: (items, overrides, customGroups, orders, groupOrder) => {
+      received = { orders, groupOrder };
       return [];
     },
   });
   await store.start();
-  assert.deepEqual(received, { 工具: ['a.lnk'] });
+  assert.deepEqual(received, { orders: { 工具: ['a.lnk'] }, groupOrder: ['数学'] });
   store.dispose();
 });
 

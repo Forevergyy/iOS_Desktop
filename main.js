@@ -6,13 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { scan, readDesktopRoots, expandEnv } = require('./lib/scan-desktop');
-const { categorizeAll } = require('./lib/categorize');
+const { categorizeAll, CATEGORIES } = require('./lib/categorize');
 const { IconCache } = require('./lib/icons');
 const { ShellIconExtractor } = require('./lib/shell-icons');
 const { DesktopStore } = require('./lib/store');
 const {
   defaultConfig, loadOrCreateConfig, writeConfig, sanitizeCustomGroups,
-  sanitizeOverrides, sanitizeOrders, DEFAULT_HOTKEY,
+  sanitizeOverrides, sanitizeOrders, sanitizeGroupOrder, sanitizeLabels,
+  DEFAULT_HOTKEY,
 } = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
 const { parseWallpaperRegOutput, readWallpaperPath, wallpaperDataUrl } = require('./lib/wallpaper');
@@ -375,7 +376,14 @@ async function bootstrap() {
       const kept = files.filter(fileName => knownFiles.has(fileName));
       if (kept.length > 0) orders[name] = kept;
     }
-    config = { ...config, customGroups, overrides, orders };
+    const knownGroups = new Set([...CATEGORIES, ...customGroups.map(group => group.name)]);
+    const groupOrder = sanitizeGroupOrder(patch && patch.groupOrder)
+      .filter(name => knownGroups.has(name));
+    const labels = {};
+    for (const [name, label] of Object.entries(sanitizeLabels(patch && patch.labels))) {
+      if (knownGroups.has(name)) labels[name] = label;
+    }
+    config = { ...config, customGroups, overrides, orders, groupOrder, labels };
     writeConfig(configPath(), config);
     if (store) {
       store.config = config;
