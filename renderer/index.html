@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>iOS 桌面</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="wall-layer" aria-hidden="true"><img id="wall-bg" alt=""></div>
+  <div id="app">
+    <header>
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+    </header>
+    <main id="grid" aria-label="桌面分类"></main>
+    <footer id="hint">点击文件夹展开 · Esc 收起</footer>
+  </div>
+  <div id="overlay" hidden>
+    <section id="overlay-panel" role="dialog" aria-modal="true">
+      <div id="overlay-head"><span id="overlay-title"></span><span id="overlay-count"></span></div>
+      <div id="overlay-grid"></div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
