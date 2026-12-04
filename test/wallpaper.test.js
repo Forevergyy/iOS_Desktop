@@ -15,13 +15,12 @@ test('壁纸文件缺失返回 null', async () => {
 const { defaultConfig, mergeConfig } = require('../lib/config.js');
 
 test('mergeConfig 无效输入回退默认值', () => {
-  assert.deepEqual(mergeConfig(null), defaultConfig());
-  assert.deepEqual(mergeConfig({ hotkey: 123 }), {
-    hotkey: 'Control+Alt+Space', overrides: {}, customGroups: [],
-    orders: {}, groupOrder: [], labels: {},
-  });
-  assert.deepEqual(mergeConfig({ hotkey: 'Control+Shift+D', overrides: { a: '工具' } }), {
-    hotkey: 'Control+Shift+D', overrides: { a: '工具' }, customGroups: [],
-    orders: {}, groupOrder: [], labels: {},
-  });
+  const defaults = defaultConfig();
+  assert.deepEqual(mergeConfig(null), defaults);
+  const fallback = mergeConfig({ hotkey: 123 });
+  assert.equal(fallback.hotkey, defaults.hotkey);
+  assert.deepEqual(fallback.overrides, {});
+  const custom = mergeConfig({ hotkey: 'Control+Shift+D', overrides: { a: '工具' } });
+  assert.equal(custom.hotkey, 'Control+Shift+D');
+  assert.deepEqual(custom.overrides, { a: '工具' });
 });

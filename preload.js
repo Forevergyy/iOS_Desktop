@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('organizer', {
   },
   updateConfig: patch => ipcRenderer.invoke('organizer:update-config', patch),
   showInFolder: itemPath => ipcRenderer.invoke('organizer:show-in-folder', itemPath),
+  copyPath: itemPath => ipcRenderer.invoke('organizer:copy-path', itemPath),
   refresh: () => ipcRenderer.invoke('organizer:refresh'),
   quit: () => ipcRenderer.invoke('organizer:quit'),
 });

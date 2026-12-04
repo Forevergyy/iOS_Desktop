@@ -44,6 +44,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "koffi": "^3.4.0"
+    "koffi": "^3.4.0",
+    "pinyin-pro": "^3.29.5"
   }
 }

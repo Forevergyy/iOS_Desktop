@@ -1,8 +1,9 @@
 const BOOT_AT = Date.now();
 const {
-  app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, screen, nativeImage,
+  app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, screen, nativeImage, clipboard,
 } = require('electron');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { scan, readDesktopRoots, expandEnv } = require('./lib/scan-desktop');
@@ -13,6 +14,7 @@ const { DesktopStore } = require('./lib/store');
 const {
   defaultConfig, loadOrCreateConfig, writeConfig, sanitizeCustomGroups,
   sanitizeOverrides, sanitizeOrders, sanitizeGroupOrder, sanitizeLabels,
+  sanitizeSettings, sanitizeHidden, sanitizeGroupColors, sanitizeGroupEmoji,
   DEFAULT_HOTKEY,
 } = require('./lib/config');
 const { registerWithFallback } = require('./lib/hotkey');
@@ -23,7 +25,8 @@ let win = null;
 let tray = null;
 let store = null;
 let config = defaultConfig();
-let wallpaperValue = null;
+let wallpaperCache = { path: '', mtimeMs: 0, dataUrl: null };
+let activeHotkey = null;
 let quitting = false;
 let nativeApi;
 
@@ -75,6 +78,41 @@ function saveSnapshot(snapshot) {
 function isAppFrame(event) {
   const url = event && event.senderFrame ? event.senderFrame.url : '';
   return String(url).startsWith('file:');
+}
+
+async function getWallpaperData() {
+  try {
+    const raw = parseWallpaperRegOutput(await readWallpaperPath()) || '';
+    const filePath = expandEnv(raw, process.env);
+    if (!filePath) return null;
+    const stat = await fsp.stat(filePath);
+    if (wallpaperCache.path === filePath && wallpaperCache.mtimeMs === stat.mtimeMs) {
+      return wallpaperCache.dataUrl;
+    }
+    const dataUrl = await wallpaperDataUrl(filePath);
+    wallpaperCache = { path: filePath, mtimeMs: stat.mtimeMs, dataUrl };
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+function applyAutostart(enabled) {
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(enabled), path: process.execPath });
+  } catch {
+    // 不支持登录项时忽略
+  }
+}
+
+function appendCrash(kind, error) {
+  try {
+    const file = path.join(app.getPath('userData'), 'crash.log');
+    const detail = error && error.stack ? error.stack : String(error);
+    fs.appendFileSync(file, `${new Date().toISOString()} [${kind}] ${detail}\n`, 'utf8');
+  } catch {
+    // 日志写失败忽略
+  }
 }
 
 function createWindow() {
@@ -232,13 +270,17 @@ async function createTray() {
 }
 
 async function bootstrap() {
+  process.on('uncaughtException', error => appendCrash('uncaughtException', error));
+  process.on('unhandledRejection', error => appendCrash('unhandledRejection', error));
+  app.on('render-process-gone', (_event, _contents, details) => {
+    appendCrash('render-process-gone', JSON.stringify(details));
+  });
   app.on('second-instance', () => showOrganizer());
 
   app.whenReady().then(async () => {
     config = loadOrCreateConfig(configPath(), file => console.log('[config] created', file));
-    wallpaperValue = await wallpaperDataUrl(
-      expandEnv(parseWallpaperRegOutput(await readWallpaperPath()) || '', process.env),
-    );
+    applyAutostart(config.settings.autostart);
+    await getWallpaperData();
 
     const roots = await readDesktopRoots();
     const iconScript = path.join(__dirname, 'lib', 'extract-icons.ps1')
@@ -256,7 +298,7 @@ async function bootstrap() {
       saveSnapshot(snapshot);
       if (win && !win.isDestroyed()) {
         win.webContents.send('organizer:update', {
-          wallpaperDataUrl: wallpaperValue, snapshot, config,
+          wallpaperDataUrl: wallpaperCache.dataUrl, snapshot, config,
         });
       }
     });
@@ -269,6 +311,7 @@ async function bootstrap() {
       config.hotkey,
       DEFAULT_HOTKEY,
     );
+    activeHotkey = usedHotkey;
     if (!usedHotkey) {
       console.warn('[hotkey] 所有热键注册失败，可通过托盘菜单显示');
     } else if (usedHotkey !== config.hotkey) {
@@ -300,8 +343,8 @@ async function bootstrap() {
     // 托盘程序保持后台运行
   });
 
-  ipcMain.handle('organizer:data', () => ({
-    wallpaperDataUrl: wallpaperValue,
+  ipcMain.handle('organizer:data', async () => ({
+    wallpaperDataUrl: await getWallpaperData(),
     snapshot: store ? store.getSnapshot() : { version: 0, items: [], categories: [] },
     config,
   }));
@@ -352,6 +395,14 @@ async function bootstrap() {
     return '';
   });
 
+  ipcMain.handle('organizer:copy-path', (event, itemPath) => {
+    if (!isAppFrame(event)) return false;
+    const snapshot = store ? store.getSnapshot() : { items: [] };
+    if (!isAllowedPath(buildAllowedSet(snapshot), itemPath)) return false;
+    clipboard.writeText(String(itemPath));
+    return true;
+  });
+
   ipcMain.handle('organizer:refresh', event => {
     if (!isAppFrame(event)) return false;
     if (store) store.refresh();
@@ -383,7 +434,38 @@ async function bootstrap() {
     for (const [name, label] of Object.entries(sanitizeLabels(patch && patch.labels))) {
       if (knownGroups.has(name)) labels[name] = label;
     }
-    config = { ...config, customGroups, overrides, orders, groupOrder, labels };
+    const hidden = sanitizeHidden(patch && patch.hidden)
+      .filter(fileName => knownFiles.has(fileName));
+    const settings = sanitizeSettings(patch && patch.settings ? patch.settings : config.settings);
+    const groupColors = {};
+    for (const [name, color] of Object.entries(sanitizeGroupColors(patch && patch.groupColors))) {
+      if (knownGroups.has(name)) groupColors[name] = color;
+    }
+    const groupEmoji = {};
+    for (const [name, emoji] of Object.entries(sanitizeGroupEmoji(patch && patch.groupEmoji))) {
+      if (knownGroups.has(name)) groupEmoji[name] = emoji;
+    }
+
+    let hotkey = config.hotkey;
+    if (patch && typeof patch.hotkey === 'string' && patch.hotkey.trim()) {
+      hotkey = patch.hotkey.trim();
+    }
+    if (settings.autostart !== config.settings.autostart) applyAutostart(settings.autostart);
+    if (hotkey !== activeHotkey) {
+      globalShortcut.unregisterAll();
+      const used = registerWithFallback(
+        accelerator => globalShortcut.register(accelerator, toggleOrganizer),
+        hotkey,
+        DEFAULT_HOTKEY,
+      );
+      activeHotkey = used;
+      if (!used) console.warn('[hotkey] 新热键注册失败');
+    }
+
+    config = {
+      ...config, hotkey, customGroups, overrides, orders, groupOrder, labels,
+      hidden, settings, groupColors, groupEmoji,
+    };
     writeConfig(configPath(), config);
     if (store) {
       store.config = config;

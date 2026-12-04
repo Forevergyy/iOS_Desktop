@@ -36,6 +36,10 @@
         <div id="clock">--:--</div>
         <div id="date"></div>
       </div>
+      <div class="corner-actions">
+        <button id="open-library" class="corner-btn" type="button">▦ 全部项目</button>
+        <button id="open-settings" class="corner-btn" type="button">⚙ 设置</button>
+      </div>
     </header>
     <main id="grid" aria-label="桌面分类"></main>
     <footer id="hint">点击文件夹展开 · Esc 收起</footer>
@@ -66,6 +70,50 @@
       </div>
     </div>
   </div>
+  <div id="appearance" class="modal" hidden>
+    <div class="modal-box">
+      <div id="appearance-title" class="modal-title"></div>
+      <div class="appearance-label">颜色</div>
+      <div id="appearance-colors" class="swatches"></div>
+      <div class="appearance-label">Emoji</div>
+      <div id="appearance-emoji" class="emoji-grid"></div>
+      <div class="modal-actions">
+        <button type="button" id="appearance-cancel" class="btn">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div id="settings" class="panel" hidden>
+    <div class="panel-box">
+      <div class="panel-title">设置</div>
+      <label class="setting-row"><span>显示分组 emoji</span><input type="checkbox" id="set-emoji" /></label>
+      <label class="setting-row"><span>大图标模式（隐藏缩略图文字）</span><input type="checkbox" id="set-large" /></label>
+      <label class="setting-row"><span>图标单色</span><input type="checkbox" id="set-mono" /></label>
+      <label class="setting-row"><span>动画</span><input type="checkbox" id="set-anim" /></label>
+      <label class="setting-row"><span>开机自启</span><input type="checkbox" id="set-autostart" /></label>
+      <div class="setting-row setting-hotkey">
+        <span>呼出热键</span>
+        <input id="set-hotkey" class="settings-input" autocomplete="off" />
+        <button id="set-hotkey-apply" class="btn" type="button">应用</button>
+      </div>
+      <div class="modal-actions">
+        <button id="settings-close" class="btn primary" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+  <div id="library" class="panel" hidden>
+    <div class="panel-box library-box">
+      <div class="panel-title">全部项目</div>
+      <input id="library-search" class="settings-input library-search" placeholder="输入名称或拼音首字母…" autocomplete="off" />
+      <div class="library-body">
+        <div id="library-list" class="library-list"></div>
+        <div id="library-index" class="library-index"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="library-close" class="btn" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div id="info" class="info" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>
