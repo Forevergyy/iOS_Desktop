@@ -70,6 +70,58 @@ function toggleOrganizer() {
   else showOrganizer();
 }
 
+async function captureScreenshots(prefix) {
+  const save = async suffix => {
+    const image = await win.webContents.capturePage();
+    fs.writeFileSync(`${prefix}${suffix}.png`, image.toPNG());
+  };
+  setTimeout(async () => {
+    showOrganizer();
+    setTimeout(async () => {
+      try {
+        await save('-home');
+        const frames = await win.webContents.executeJavaScript(`new Promise(resolve => {
+          const deltas = [];
+          let last = performance.now();
+          const start = last;
+          function loop(t) {
+            deltas.push(t - last);
+            last = t;
+            if (t - start < 600) requestAnimationFrame(loop);
+            else resolve(deltas);
+          }
+          requestAnimationFrame(loop);
+          const card = document.querySelector('.card');
+          if (card) card.click();
+        })`);
+        if (Array.isArray(frames) && frames.length > 0) {
+          const sorted = [...frames].sort((a, b) => a - b);
+          const max = sorted[sorted.length - 1];
+          const p95 = sorted[Math.floor(sorted.length * 0.95)];
+          console.log(`[perf] frames=${frames.length} max=${max.toFixed(1)}ms p95=${p95.toFixed(1)}ms`);
+        }
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await save('-expanded');
+        await win.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+        await new Promise(resolve => setTimeout(resolve, 400));
+        await save('-collapsed');
+        const summary = await win.webContents.executeJavaScript(
+          "window.organizer.getData().then(d => ({ total: d.snapshot.items.length, groups: d.snapshot.categories.map(g => g.name + ':' + g.items.length) }))",
+        );
+        console.log('[probe] items', summary.total, summary.groups.join(', '));
+        const openError = await win.webContents.executeJavaScript(
+          "window.organizer.openItem('Z:\\\\nope\\\\missing.lnk')",
+        );
+        console.log('[probe] open missing →', JSON.stringify(openError));
+        console.log('[screenshot] saved');
+      } catch (error) {
+        console.error('[screenshot]', error);
+      }
+      setTimeout(() => app.quit(), 400);
+    }, 1400);
+  }, 400);
+}
+
 async function createTray() {
   let icon = nativeImage.createEmpty();
   try {
@@ -123,6 +175,7 @@ async function bootstrap() {
 
     if (process.env.ORG_DEV) win.webContents.openDevTools({ mode: 'detach' });
     if (process.env.ORG_AUTOSHOW) setTimeout(showOrganizer, 1500);
+    if (process.env.ORG_SCREENSHOT) captureScreenshots(process.env.ORG_SCREENSHOT);
   }).catch(error => {
     console.error('[app] 启动失败', error);
   });
