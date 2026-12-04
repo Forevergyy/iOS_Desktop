@@ -47,8 +47,8 @@
   const BUILTIN = ['网盘', '游戏', '数学', '学业', '项目', '工具', '文档', '杂物'];
   const COL_WIDTH = 128;
   const PAGE_SIZE = 9;
-  const PAGE_COOLDOWN_MS = 420;
-  const WHEEL_THRESHOLD = 90;
+  const PAGE_COOLDOWN_MS = 160;
+  const WHEEL_THRESHOLD = 40;
   const COLORS = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#a78bfa', '#f472b6', '#94a3b8', '#2dd4bf'];
   const EMOJIS = ['', '📚', '🧮', '🎮', '🧰', '💻', '☁️', '📄', '📦', '🎵', '🎨', '⭐'];
 
@@ -82,6 +82,7 @@
   let dragState = null;
   let suppressClickUntil = 0;
   let infoTimer = null;
+  let itemDropHandled = false;
 
   // ---------- 基础 ----------
 
@@ -765,15 +766,25 @@
       });
       app.addEventListener('dragstart', event => {
         dragState = { type: 'item', fileName: item.fileName, groupName: group.name };
+        itemDropHandled = false;
         suppressClickUntil = Date.now() + 500;
+        document.body.classList.add('item-dragging');
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', item.fileName);
         app.classList.add('dragging');
       });
-      app.addEventListener('dragend', () => {
+      app.addEventListener('dragend', event => {
         app.classList.remove('dragging');
         clearDropTargets();
+        document.body.classList.remove('item-dragging');
+        const wasItem = Boolean(dragState && dragState.type === 'item');
+        const panel = overlayPanel.getBoundingClientRect();
+        const outside = event.clientX < panel.left || event.clientX > panel.right
+          || event.clientY < panel.top || event.clientY > panel.bottom;
+        const handled = itemDropHandled;
+        itemDropHandled = false;
         dragState = null;
+        if (wasItem && !handled && outside) collapse();
       });
       app.addEventListener('dragover', event => {
         if (!dragState || dragState.type !== 'item' || dragState.groupName !== group.name) return;
@@ -794,6 +805,7 @@
         names.splice(index < 0 ? names.length : index, 0, dragState.fileName);
         const next = customizeBase();
         next.orders[group.name] = names;
+        itemDropHandled = true;
         commitConfig(next);
       });
       attachInfo(app, item);
@@ -1147,6 +1159,12 @@
 
     if (anyPanelOpen() || isTyping(event.target)) return;
 
+    if (state.expanded && (event.key === 'PageDown' || event.key === 'PageUp')) {
+      event.preventDefault();
+      changePage(event.key === 'PageDown' ? 1 : -1);
+      return;
+    }
+
     if (event.key.startsWith('Arrow')) {
       const direction = event.key.slice(5).toLowerCase();
       if (state.expanded) {
@@ -1256,6 +1274,42 @@
 
   overlay.addEventListener('click', event => {
     if (event.target === overlay) collapse();
+  });
+
+  function cardUnderPoint(x, y) {
+    overlay.classList.add('overlay-pe-none');
+    const element = document.elementFromPoint(x, y);
+    overlay.classList.remove('overlay-pe-none');
+    return element instanceof Element ? element.closest('.card') : null;
+  }
+
+  overlay.addEventListener('dragover', event => {
+    if (!state.expanded || !dragState || dragState.type !== 'item') return;
+    const panel = overlayPanel.getBoundingClientRect();
+    const inside = event.clientX >= panel.left && event.clientX <= panel.right
+      && event.clientY >= panel.top && event.clientY <= panel.bottom;
+    if (inside) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const card = cardUnderPoint(event.clientX, event.clientY);
+    clearDropTargets();
+    if (card) card.classList.add('drop-target');
+  });
+
+  overlay.addEventListener('drop', event => {
+    if (!state.expanded || !dragState || dragState.type !== 'item') return;
+    const panel = overlayPanel.getBoundingClientRect();
+    const inside = event.clientX >= panel.left && event.clientX <= panel.right
+      && event.clientY >= panel.top && event.clientY <= panel.bottom;
+    if (inside) return;
+    event.preventDefault();
+    itemDropHandled = true;
+    const card = cardUnderPoint(event.clientX, event.clientY);
+    const item = (state.snapshot.items || []).find(entry => entry.fileName === dragState.fileName);
+    if (card && item && card.dataset.name && item.groupName !== card.dataset.name) {
+      moveItemTo(item, card.dataset.name);
+    }
+    collapse();
   });
 
   let wheelAccum = 0;

@@ -536,6 +536,16 @@ body.monochrome-icons .library-item img {
 body.no-animations .tile,
 body.no-animations #grid { transition: none !important; }
 
+.overlay-pe-none { pointer-events: none !important; }
+
+body.item-dragging #grid.dimmed {
+  opacity: 0.9;
+  pointer-events: auto;
+}
+
+body.item-dragging #overlay { background: rgba(3, 5, 12, 0.12); }
+body.item-dragging #overlay-panel { opacity: 0.5; }
+
 .panel {
   position: fixed;
   inset: 0;
